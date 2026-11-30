@@ -6,6 +6,7 @@ Static site (GitHub Pages) for Dr. Pool staff. Sign in with your username and pa
 - `crm/`: team CRM (your tasks, the Office view, customers, jobs)
 - `board/`: shared inbox Chalkboard (Office access)
 - `tally/`: Chemical Tally, the SCP and Proline chemical invoices by route (Office access, see below)
+- `feeder/`: Feed the Brain, the weekly checklist and importers (schedule, contacts, QuickBooks reports; Office access)
 - `shared/drpool.js`: Supabase connection and sign-in
 
 Data lives in Supabase (the "brain") and is protected by row-level security. The key in `shared/drpool.js` is the public
