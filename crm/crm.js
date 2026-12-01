@@ -26,6 +26,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 /* escaped text with clickable links (Outlook links read "Open email") */
 const rich = s => esc(s).replace(/https?:\/\/[^\s<]+/g, u => { const clean = u.replace(/&amp;/g, '&'); return `<a href="${u}" target="_blank" rel="noopener">${/outlook\.office/i.test(clean) ? 'Open email' : esc(clean.replace(/^https?:\/\//, '').slice(0, 50))}</a>`; });
 /* task title: when the note holds an Outlook link, the title itself opens that email (like the chalkboard) */
+/* note text without the raw Outlook link (the title carries the link) */
+const noteTxt = t => String(t.note || '').replace(/https?:\/\/[^\s<]*outlook\.office[^\s<]*/gi, '').trim();
 const tyLink = t => { const lbl = esc(T[t.type] || t.type), m = String(t.note || '').match(/https?:\/\/[^\s<]*outlook\.office[^\s<]*/i); return m ? `<a href="${esc(m[0])}" target="_blank" rel="noopener noreferrer" title="Open this email in Outlook">${lbl}</a>` : lbl; };
 const $$ = n => (n < 0 ? '-$' : '$') + Math.abs(+n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const dayKey = d => { const x = new Date(d); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
@@ -201,7 +203,7 @@ function taskCard(t, opts = {}) {
     <div class="ln"><span class="ty">${tyLink(t)}</span>${t.assignee === 'Office' ? '<span class="b office">Office</span>' : ''}${priB(t.priority)}${j && j.kind === 'renovation' ? '<span class="b reno">Renovation</span>' : ''}${fBadge(m)}${srcB(t)}</div>
     ${c ? `<div class="ln"><b>${esc(c.name)}</b>${c.account_no ? `<span class="sub">#${esc(c.account_no)}</span>` : ''}</div><div class="ln">${mapLink(c)}</div>` : ''}
     ${j ? `<div class="ln"><a href="#/j/${esc(j.id)}">${esc(j.title)}</a>${j.open ? '' : '<span class="b ok">Job closed</span>'}</div>` : ''}
-    ${t.note ? `<div class="note">${rich(t.note)}</div>` : ''}
+    ${noteTxt(t) ? `<div class="note">${rich(noteTxt(t))}</div>` : ''}
     ${(t.tags || []).length ? `<div class="ln">${t.tags.map(g => `<span class="tag">${esc(g)}</span>`).join('')}</div>` : ''}
     ${msgs.length ? `<div class="msgs">${msgs.slice(-3).map(m => `<div class="msg">${esc(m.text)}<span class="sub">${esc(m.by || '')} · ${m.at ? esc(fmtAt(m.at)) : ''}</span></div>`).join('')}${msgs.length > 3 ? `<span class="sub">${msgs.length - 3} earlier notes on the job page</span>` : ''}</div>` : ''}
     <div class="acts">${canAct ? `<button type="button" class="btn o sm" data-a="note" data-x="${esc(t.id)}">Add note</button>` : ''}<button type="button" class="btn o sm" data-a="dmtask" data-x="${esc(t.id)}">Message about this</button></div>${canAct ? '<div class="notebox" hidden></div>' : ''}
@@ -455,7 +457,7 @@ async function viewJob(id) {
     const msgs = Array.isArray(t.messages) ? t.messages : [];
     return `<div class="st${t.done ? ' d' : ''}" data-task="${esc(t.id)}"><div class="jh"><span class="ty"><b>${tyLink(t)}</b></span><span class="b">${esc(t.assignee || 'Unassigned')}</span>${priB(t.priority)}${srcB(t)}
       <span class="sub">${t.done ? 'Done ' + (t.done_at ? esc(fmtAt(t.done_at)) : '') : t.due_at ? 'Due ' + esc(fmtDay(t.due_at)) : ''}</span></div>
-      ${t.note ? `<div class="note">${rich(t.note)}</div>` : ''}
+      ${noteTxt(t) ? `<div class="note">${rich(noteTxt(t))}</div>` : ''}
       ${(t.tags || []).length ? `<div class="m">${t.tags.map(g => `<span class="tag">${esc(g)}</span>`).join('')}</div>` : ''}
       ${msgs.length ? `<div class="msgs">${msgs.map(m => `<div class="msg">${esc(m.text)}<span class="sub">${esc(m.by || '')} · ${m.at ? esc(fmtAt(m.at)) : ''}</span></div>`).join('')}</div>` : ''}
       ${t.created_by ? `<div class="sub">Added by ${esc(t.created_by)}</div>` : ''}
