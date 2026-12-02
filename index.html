@@ -14,7 +14,7 @@ body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px 16px
 h1{margin:0;font-size:26px;letter-spacing:-.02em}
 p{margin:0;color:var(--sub);font-size:14px}
 label{display:grid;gap:4px;font-size:14px;color:var(--sub);font-weight:600}
-input{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:11px 12px}
+input,select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:11px 12px}
 button{font:600 16px system-ui,sans-serif;border:0;border-radius:10px;padding:12px;background:var(--hd);color:#fff;cursor:pointer}
 button:disabled{opacity:.6}
 .err{color:var(--err);font-weight:600;font-size:14px;min-height:1em}
@@ -43,7 +43,9 @@ function loginForm(msg) {
     <label>Password<input id="p" type="password" autocomplete="current-password" required></label>
     <div class="err" id="e"></div>
     <button id="b">Sign in</button>
+    <button class="link" id="forgot" type="button">Forgot password?</button>
   </form>`;
+  document.getElementById('forgot').onclick = () => forgotForm(document.getElementById('u').value);
   if (msg) document.getElementById('e').textContent = msg;
   document.getElementById('f').onsubmit = async ev => {
     ev.preventDefault();
@@ -56,6 +58,61 @@ function loginForm(msg) {
     } catch (err) { e.textContent = err.message; b.disabled = false; }
   };
 }
+function forgotForm(username) {
+  app.innerHTML = `<h1>Forgot password</h1><p>Type your first name. Daniel gets a reset email and will give you a new password.</p>
+  <form id="r" style="display:grid;gap:14px">
+    <label>First name<input id="ru" autocomplete="username" autocapitalize="none" spellcheck="false" required placeholder="e.g. david"></label>
+    <div class="err" id="re"></div>
+    <p id="rm" role="status"></p>
+    <button id="rb">Send to Daniel</button>
+    <button class="link" id="back" type="button">Back to sign in</button>
+  </form>`;
+  const u = document.getElementById('ru'), e = document.getElementById('re'), m = document.getElementById('rm'), b = document.getElementById('rb');
+  u.value = username || '';
+  document.getElementById('r').onsubmit = async ev => {
+    ev.preventDefault();
+    b.disabled = true; e.textContent = m.textContent = '';
+    try { await DrPool.forgotPassword(u.value); m.textContent = 'Sent. Daniel will give you your new password.'; }
+    catch (err) { e.textContent = err.message; b.disabled = false; }
+  };
+  document.getElementById('back').onclick = () => loginForm('');
+  u.focus();
+}
+/* Owner only (the database enforces it): who asked for a reset, and set anyone's password. */
+function staffPasswords(me) {
+  app.innerHTML = `<h1>Staff passwords</h1><p id="who">Loading…</p>
+  <form id="s" style="display:grid;gap:14px">
+    <label>Person<select id="sp" required></select></label>
+    <label>New password<input id="sw" autocomplete="off" autocapitalize="none" spellcheck="false" required minlength="6" placeholder="At least 6 characters"></label>
+    <div class="err" id="se"></div>
+    <p id="sm" role="status"></p>
+    <button id="sb">Save password</button>
+    <button class="link" id="back" type="button">Back to apps</button>
+  </form>`;
+  const $ = id => document.getElementById(id);
+  const load = async () => {
+    const list = await DrPool.passwordList();
+    const asked = list.filter(x => x.requested_at);
+    const when = t => new Date(t).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    $('who').style.whiteSpace = 'pre-line';
+    $('who').textContent = asked.length ? 'Asked for a reset:\n' + asked.map(x => x.display_name + ' (' + x.username + ') · ' + when(x.requested_at)).join('\n') : 'No one is waiting for a reset.';
+    $('sp').replaceChildren(new Option('Choose a person', ''), ...list.map(x => new Option(x.display_name + (x.requested_at ? ' (asked)' : ''), x.username)));
+    if (asked.length) $('sp').value = asked[0].username;
+  };
+  load().catch(err => { $('who').textContent = ''; $('se').textContent = err.message; });
+  $('s').onsubmit = async ev => {
+    ev.preventDefault();
+    $('sb').disabled = true; $('se').textContent = $('sm').textContent = '';
+    try {
+      const name = $('sp').selectedOptions[0].textContent.replace(' (asked)', '');
+      await DrPool.setStaffPassword($('sp').value, $('sw').value);
+      $('sm').textContent = 'Saved. Give ' + name + ' the new password.';
+      $('sw').value = ''; await load();
+    } catch (err) { $('se').textContent = err.message; }
+    $('sb').disabled = false;
+  };
+  $('back').onclick = () => home(me);
+}
 function home(me) {
   app.innerHTML = `<h1>Hi, <span id="nm"></span></h1><p id="role"></p>
   <div class="apps">
@@ -67,7 +124,9 @@ function home(me) {
     ${me.office ? '<a href="tally/">Chemical Tally<span>SCP and Proline invoices by route, price alerts, analytics</span></a>' : ''}
     ${me.office ? '<a href="feeder/">Feed the Brain<span>Weekly checklist: load the schedule, contacts, QuickBooks and more</span></a>' : ''}
   </div>
+  ${me.role === 'owner' ? '<button class="link" id="pws" type="button">Staff passwords</button>' : ''}
   <button class="link" id="out" type="button">Sign out</button>`;
+  if (me.role === 'owner') document.getElementById('pws').onclick = () => staffPasswords(me);
   document.getElementById('nm').textContent = me.name;
   document.getElementById('role').textContent = me.office ? 'You have Office access.' : 'You see the work assigned to you.';
   document.getElementById('out').onclick = DrPool.signOut;
@@ -77,8 +136,12 @@ if (!window.DrPool) {
   throw new Error('DrPool missing');
 }
 DrPool.loadMe().then(me => {
-  if (me && !me.notStaff) { if (next && /^\/[\w./-]*$/.test(next)) location.href = next; else home(me); }
-  else loginForm(me && me.notStaff ? 'This login is not set up as Dr. Pool staff yet. Ask Daniel.' : '');
+  if (me && !me.notStaff) {
+    if (DrPool.fromReset && me.role === 'owner') staffPasswords(me);
+    else if (next && /^\/[\w./-]*$/.test(next)) location.href = next; else home(me);
+  }
+  else loginForm(me && me.notStaff ? 'This login is not set up as Dr. Pool staff yet. Ask Daniel.'
+    : DrPool.resetFailed ? 'That reset link expired or was already used. Tap Forgot password to send a new one.' : '');
 }).catch(() => loginForm('Could not reach the server. Check your connection and try again.'));
 </script>
 </body>

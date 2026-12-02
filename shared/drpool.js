@@ -5,7 +5,10 @@
   const SUPABASE_URL = 'https://nulgnedluaydgkcqonoh.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_hYJ-gUit_qv0jQEZZC7dhw_4Kjl65i6';
   const LOGIN_DOMAIN = 'drpool.us';                 // username "david" -> david@drpool.us
-  const ALIASES = { juliana: 'juiana', geff: 'geffet' };  // usernames whose login email differs
+  const ALIASES = { geff: 'geffet' };                    // usernames whose login email differs
+  // Read the address before Supabase consumes it: did we arrive from a password reset email?
+  const LINK = location.hash + location.search;
+  const fromReset = /type=recovery/.test(LINK), resetFailed = /error_code=/.test(LINK);
   const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
     auth: { persistSession: true, autoRefreshToken: true, storageKey: 'drpool-auth' }
   });
@@ -33,6 +36,27 @@
   async function changePassword(pw) {
     if (!pw || pw.length < 6) throw new Error('Use at least 6 characters.');
     const { error } = await sb.auth.updateUser({ password: pw });
+    if (error) throw new Error(error.message);
+  }
+
+  /* Forgot password: record who asked, then have Supabase email the owner a reset link. */
+  const RESET_TO = 'daniel@drpool.us';
+  async function forgotPassword(name) {
+    let u = String(name || '').trim().toLowerCase().split('@')[0];
+    if (u === 'geffet') u = 'geff';
+    const { data, error } = await sb.rpc('request_password_reset', { p_username: u });
+    if (error) throw new Error('Could not send the request. Try again, or tell Daniel.');
+    if (!data) throw new Error('No sign-in with that name. Type just your first name.');
+    const mail = await sb.auth.resetPasswordForEmail(RESET_TO, { redirectTo: location.origin + root() });
+    if (mail.error) throw new Error('Your name was saved, but the email did not send. Tell Daniel you need a new password.');
+  }
+  async function passwordList() {
+    const { data, error } = await sb.rpc('admin_password_list');
+    if (error) throw new Error(error.message);
+    return data;
+  }
+  async function setStaffPassword(username, pw) {
+    const { error } = await sb.rpc('admin_set_staff_password', { p_username: username, p_password: pw });
     if (error) throw new Error(error.message);
   }
 
@@ -100,5 +124,5 @@
     return bar;
   }
 
-  window.DrPool = { sb, signIn, signOut, changePassword, requireLogin, loadMe, getView, setView, topBar, isOwner, get me() { return ME; }, toEmail, root };
+  window.DrPool = { sb, fromReset, resetFailed, forgotPassword, passwordList, setStaffPassword, signIn, signOut, changePassword, requireLogin, loadMe, getView, setView, topBar, isOwner, get me() { return ME; }, toEmail, root };
 })();
